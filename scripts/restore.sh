@@ -5,7 +5,7 @@ project_dir=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 cd "$project_dir"
 
 if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
-    printf 'Usage: %s /path/to/vma-todo-YYYYMMDDTHHMMSSZ.archive.gz\n' "$0" >&2
+    printf 'Usage: %s /path/to/backup.archive.gz\n' "$0" >&2
     exit 2
 fi
 

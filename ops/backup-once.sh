@@ -12,9 +12,9 @@ case "$retention_days" in
         ;;
 esac
 timestamp=$(date -u '+%Y%m%dT%H%M%SZ')
-archive="$backup_dir/vma-todo-$timestamp.archive.gz"
+archive="$backup_dir/workstack-$timestamp.archive.gz"
 if [ -e "$archive" ]; then
-    archive="$backup_dir/vma-todo-$timestamp-$$.archive.gz"
+    archive="$backup_dir/workstack-$timestamp-$$.archive.gz"
 fi
 temporary="$archive.partial"
 
@@ -28,6 +28,7 @@ mongodump \
     --gzip
 chmod 600 "$temporary"
 mv "$temporary" "$archive"
-find "$backup_dir" -maxdepth 1 -type f -name 'vma-todo-*.archive.gz' \
+find "$backup_dir" -maxdepth 1 -type f \
+    \( -name 'workstack-*.archive.gz' -o -name 'vma-todo-*.archive.gz' \) \
     -mtime "+$retention_days" -delete
 printf 'Backup saved: %s\n' "$archive"

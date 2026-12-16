@@ -280,7 +280,7 @@ store_open(TodoStore *store, char *error, size_t error_size)
         return false;
     }
 
-    mongoc_client_set_appname(store->client, "vma-todo");
+    mongoc_client_set_appname(store->client, "Workstack");
     bson_t ping = BSON_INITIALIZER;
     bson_t reply = BSON_INITIALIZER;
     BSON_APPEND_INT32(&ping, "ping", 1);

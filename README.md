@@ -1,4 +1,4 @@
-# VMA Work Todo
+# Workstack
 
 A C terminal app for the dated work checklists in `~/Desktop/vma-todo`. Docker Compose runs the interactive app, MongoDB, and an automatic logical-backup service.
 
@@ -79,11 +79,13 @@ Before moving to another computer, quit the app and create a final backup:
 ./scripts/backup-now.sh
 ```
 
-Copy the project and the newest `backups/vma-todo-*.archive.gz` archive to the new computer. In that copy, restore into a fresh database:
+Copy the project and the newest `backups/*.archive.gz` archive to the new computer. In that copy, restore into a fresh database:
 
 ```sh
-./scripts/restore.sh ./backups/vma-todo-YYYYMMDDTHHMMSSZ.archive.gz
+./scripts/restore.sh ./backups/<archive-name>.archive.gz
 docker compose run --rm app
 ```
 
 The restore script refuses to restore over an existing non-empty database. It copies an external archive into `./backups` before restoring. Do not copy MongoDB's raw data directory between computers; use the dump archive. Automatic periodic backups can miss changes made since the last run, so run the final backup before migration. Keep the backup folder protected: it contains work task titles and Jira links.
+
+Compose retains the existing `vma-todo` project and MongoDB database identifiers so existing data remains attached.

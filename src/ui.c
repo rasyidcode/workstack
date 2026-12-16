@@ -354,7 +354,7 @@ draw_help(void)
 static void
 draw_ui(const UiState *state)
 {
-    printf("\033[2J\033[H\033[1;35mVMA Work Todo\033[0m  %s  [%s]\r\n",
+    printf("\033[2J\033[H\033[1;35mWorkstack\033[0m  %s  [%s]\r\n",
            state->date, state->form.active
                ? (state->form.mode == MODE_INSERT ? "INSERT" : "NORMAL")
                : "NORMAL");

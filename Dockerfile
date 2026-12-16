@@ -20,4 +20,4 @@ RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
 RUN groupadd --system app \
     && useradd --system --gid app --home-dir /home/app app
 USER app
-ENTRYPOINT ["/usr/local/bin/vma-todo"]
+ENTRYPOINT ["/usr/local/bin/workstack"]
