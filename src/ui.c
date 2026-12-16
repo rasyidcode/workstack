@@ -183,13 +183,42 @@ set_status(UiState *state, const char *message)
 }
 
 static bool
-reload_day(UiState *state)
+reload_day(UiState *state, bool keep_selection)
 {
+    char selected_id[sizeof(state->list.items[0].id)] = {0};
+    if (keep_selection && state->selected < state->list.count) {
+        memcpy(selected_id, state->list.items[state->selected].id, sizeof(selected_id));
+    }
+
     char error[512] = {0};
     if (!store_load_day(state->store, state->date, &state->list, &state->has_list,
                         error, sizeof(error))) {
         set_status(state, error);
         return false;
+    }
+
+    // Match the on-screen section order without changing order within a section.
+    Task *items = state->list.items;
+    size_t monitor_count = 0;
+    for (size_t i = 0; i < state->list.count; i++) {
+        if (strcmp(items[i].section, "Monitor") == 0) {
+            if (i != monitor_count) {
+                Task task = items[i];
+                memmove(&items[monitor_count + 1], &items[monitor_count],
+                        (i - monitor_count) * sizeof(*items));
+                items[monitor_count] = task;
+            }
+            monitor_count++;
+        }
+    }
+
+    if (selected_id[0] != '\0') {
+        for (size_t i = 0; i < state->list.count; i++) {
+            if (strcmp(items[i].id, selected_id) == 0) {
+                state->selected = i;
+                return true;
+            }
+        }
     }
     if (state->selected >= state->list.count && state->list.count > 0) {
         state->selected = state->list.count - 1;
@@ -413,7 +442,7 @@ save_form(UiState *state)
     }
     memset(&state->form, 0, sizeof(state->form));
     state->status[0] = '\0';
-    reload_day(state);
+    reload_day(state, true);
 }
 
 static void
@@ -632,7 +661,7 @@ shift_day(UiState *state, int offset)
     }
     snprintf(state->date, sizeof(state->date), "%s", new_date);
     state->selected = 0;
-    return reload_day(state);
+    return reload_day(state, false);
 }
 
 static void
@@ -707,7 +736,7 @@ handle_normal_key(UiState *state, int key)
             if (store_delete_task(state->store, state->date, task->id,
                                   error, sizeof(error))) {
                 state->status[0] = '\0';
-                reload_day(state);
+                reload_day(state, true);
             } else {
                 set_status(state, error);
             }
@@ -722,7 +751,7 @@ handle_normal_key(UiState *state, int key)
             if (store_update_task(state->store, state->date, &task,
                                   error, sizeof(error))) {
                 state->status[0] = '\0';
-                reload_day(state);
+                reload_day(state, true);
             } else {
                 set_status(state, error);
             }
@@ -748,7 +777,7 @@ todo_ui_run(TodoStore *store)
         fprintf(stderr, "Could not create today's list: %s\n", error);
         return 1;
     }
-    if (!reload_day(&state)) {
+    if (!reload_day(&state, false)) {
         restore_terminal();
         fprintf(stderr, "Could not load today's list: %s\n", state.status);
         task_list_clear(&state.list);
