@@ -1,0 +1,56 @@
+services:
+  mongo:
+    image: mongo:8.0
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+    networks:
+      - todo-internal
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      MONGODB_URI: mongodb://mongo:27017
+      MONGODB_DATABASE: vma_todo
+    depends_on:
+      mongo:
+        condition: service_healthy
+    init: true
+    stdin_open: true
+    tty: true
+    networks:
+      - todo-internal
+
+  backup:
+    build:
+      context: .
+      dockerfile: ops/backup.Dockerfile
+    environment:
+      MONGODB_URI: mongodb://mongo:27017
+      MONGODB_DATABASE: vma_todo
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
+    user: "${BACKUP_UID:-0}:${BACKUP_GID:-0}"
+    depends_on:
+      mongo:
+        condition: service_healthy
+    restart: unless-stopped
+    volumes:
+      - ./backups:/backups
+    networks:
+      - todo-internal
+    command: ["/app/ops/backup-loop.sh"]
+
+volumes:
+  mongo-data:
+
+networks:
+  todo-internal:
+    internal: true
