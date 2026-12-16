@@ -36,6 +36,7 @@ Or build the app image separately with `docker compose build app`. The first run
 | Key | Action |
 | --- | --- |
 | `j` / `k` | Select next / previous task |
+| `J` / `K` | Move selected task down / up within its section |
 | `h` / `l` | Previous / next date |
 | `g` / `G` | First / last task |
 | `a` | Add a task |

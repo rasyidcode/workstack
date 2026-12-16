@@ -572,6 +572,120 @@ store_delete_task(TodoStore *store, const char *date, const char *task_id,
 }
 
 bool
+store_swap_tasks(TodoStore *store, const char *date, const char *first_id,
+                 const char *second_id, const char *section,
+                 char *error, size_t error_size)
+{
+    bson_t query = BSON_INITIALIZER;
+    BSON_APPEND_UTF8(&query, "_id", date);
+    mongoc_cursor_t *cursor =
+        mongoc_collection_find_with_opts(store->lists, &query, NULL, NULL);
+    bson_destroy(&query);
+    if (cursor == NULL) {
+        set_error(error, error_size, "Could not load tasks for reordering.");
+        return false;
+    }
+
+    const bson_t *document;
+    bson_iter_t tasks, iter, first, second;
+    bool found_first = false, found_second = false, between = false;
+    bool adjacent = true;
+    bson_error_t bson_error;
+    if (!mongoc_cursor_next(cursor, &document)) {
+        if (mongoc_cursor_error(cursor, &bson_error)) {
+            set_bson_error(error, error_size, &bson_error);
+        } else {
+            set_error(error, error_size, "The daily list no longer exists.");
+        }
+        mongoc_cursor_destroy(cursor);
+        return false;
+    }
+    if (!bson_iter_init_find(&tasks, document, "tasks")
+        || !BSON_ITER_HOLDS_ARRAY(&tasks) || !bson_iter_recurse(&tasks, &iter)) {
+        set_error(error, error_size, "The daily task list is invalid.");
+        mongoc_cursor_destroy(cursor);
+        return false;
+    }
+
+    while (bson_iter_next(&iter)) {
+        const uint8_t *data;
+        uint32_t length;
+        bson_t task;
+        char id[25], current_section[TODO_SECTION_LEN];
+        if (!BSON_ITER_HOLDS_DOCUMENT(&iter)) {
+            continue;
+        }
+        bson_iter_document(&iter, &length, &data);
+        if (!bson_init_static(&task, data, length)) {
+            continue;
+        }
+        copy_string_field(&task, "id", id, sizeof(id));
+        copy_string_field(&task, "section", current_section, sizeof(current_section));
+        if (strcmp(current_section, section) != 0) {
+            continue;
+        }
+        if (strcmp(id, first_id) == 0) {
+            first = iter;
+            found_first = true;
+            between = !between;
+        } else if (strcmp(id, second_id) == 0) {
+            second = iter;
+            found_second = true;
+            between = !between;
+        } else if (between) {
+            adjacent = false;
+        }
+    }
+    if (!found_first || !found_second || !adjacent) {
+        set_error(error, error_size, "Tasks changed; reload and try reordering again.");
+        mongoc_cursor_destroy(cursor);
+        return false;
+    }
+
+    bson_t filter = BSON_INITIALIZER;
+    BSON_APPEND_UTF8(&filter, "_id", date);
+    bson_append_value(&filter, "tasks", -1, bson_iter_value(&tasks));
+    bson_t update = BSON_INITIALIZER;
+    bson_t set, reordered;
+    BSON_APPEND_DOCUMENT_BEGIN(&update, "$set", &set);
+    BSON_APPEND_ARRAY_BEGIN(&set, "tasks", &reordered);
+    bson_iter_recurse(&tasks, &iter);
+    size_t index = 0;
+    while (bson_iter_next(&iter)) {
+        char key[24];
+        snprintf(key, sizeof(key), "%zu", index++);
+        const bson_value_t *value = bson_iter_value(&iter);
+        if (strcmp(bson_iter_key(&iter), bson_iter_key(&first)) == 0) {
+            value = bson_iter_value(&second);
+        } else if (strcmp(bson_iter_key(&iter), bson_iter_key(&second)) == 0) {
+            value = bson_iter_value(&first);
+        }
+        bson_append_value(&reordered, key, -1, value);
+    }
+    bson_append_array_end(&set, &reordered);
+    bson_append_document_end(&update, &set);
+
+    bson_t reply;
+    bool ok = mongoc_collection_update_one(store->lists, &filter, &update,
+                                           NULL, &reply, &bson_error);
+    bson_destroy(&filter);
+    bson_destroy(&update);
+    mongoc_cursor_destroy(cursor);
+    if (!ok) {
+        set_bson_error(error, error_size, &bson_error);
+        bson_destroy(&reply);
+        return false;
+    }
+    bool matched = reply_has_match(&reply);
+    bson_destroy(&reply);
+    if (!matched) {
+        set_error(error, error_size, "Tasks changed; reload and try reordering again.");
+        return false;
+    }
+    return true;
+}
+
+bool
 store_import_day(TodoStore *store, const char *date, const TaskList *list,
                  bool *inserted, char *error, size_t error_size)
 {

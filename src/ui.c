@@ -341,6 +341,7 @@ draw_help(void)
 {
     fputs("\r\n\033[1mVim-style keys\033[0m\r\n"
           "j/k  select task       h/l  previous/next day\r\n"
+          "J/K  move task down/up within its section\r\n"
           "g/G  first/last task   Space  complete/uncomplete\r\n"
           "a    add task          i    edit selected task\r\n"
           "m    move task between Monitor and Progress\r\n"
@@ -386,7 +387,7 @@ draw_ui(const UiState *state)
     fputs("\r\n\033[2m", stdout);
     safe_print(state->status[0] != '\0'
                ? state->status
-               : "a add  i edit  Space complete  m move section  x delete  q quit");
+               : "a add  i edit  J/K reorder  Space complete  m section  x delete  q quit");
     fputs("\033[0m\r\n", stdout);
     fflush(stdout);
 }
@@ -665,6 +666,37 @@ shift_day(UiState *state, int offset)
 }
 
 static void
+reorder_task(UiState *state, int direction)
+{
+    if (state->list.count == 0) {
+        set_status(state, "There is no task to reorder.");
+        return;
+    }
+    size_t selected = state->selected;
+    if ((direction < 0 && selected == 0)
+        || (direction > 0 && selected + 1 >= state->list.count)) {
+        set_status(state, "Task is already at the edge of its section.");
+        return;
+    }
+    size_t neighbor = direction < 0 ? selected - 1 : selected + 1;
+    Task *task = &state->list.items[selected];
+    Task *other = &state->list.items[neighbor];
+    if (strcmp(task->section, other->section) != 0) {
+        set_status(state, "Task is already at the edge of its section.");
+        return;
+    }
+    char error[512] = {0};
+    if (store_swap_tasks(state->store, state->date, task->id, other->id,
+                         task->section, error, sizeof(error))) {
+        state->status[0] = '\0';
+        reload_day(state, true);
+    } else {
+        reload_day(state, true);
+        set_status(state, error);
+    }
+}
+
+static void
 handle_normal_key(UiState *state, int key)
 {
     if (state->help) {
@@ -689,6 +721,12 @@ handle_normal_key(UiState *state, int key)
         if (state->selected > 0) {
             state->selected--;
         }
+        break;
+    case 'J':
+        reorder_task(state, 1);
+        break;
+    case 'K':
+        reorder_task(state, -1);
         break;
     case 'g':
         state->selected = 0;
