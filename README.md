@@ -29,7 +29,7 @@ Run the app in an attached terminal:
 docker compose run --rm app
 ```
 
-Or build the app image separately with `docker compose build app`. The first run creates today's dated list and carries forward unfinished tasks from the most recent prior list. Previous daily lists remain unchanged.
+Or build the app image separately with `docker compose build app`. New daily lists start empty. Previous daily lists remain unchanged.
 
 ## Keys
 
@@ -42,6 +42,7 @@ Or build the app image separately with `docker compose build app`. The first run
 | `a` | Add a task |
 | `i` | Edit the selected task |
 | `Space` | Toggle completion |
+| `n` | Move the selected task to the next day |
 | `m` | Move task between Monitor and Progress |
 | `x` | Delete the selected task |
 | `?` | Show help |

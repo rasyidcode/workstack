@@ -344,6 +344,7 @@ draw_help(void)
           "J/K  move task down/up within its section\r\n"
           "g/G  first/last task   Space  complete/uncomplete\r\n"
           "a    add task          i    edit selected task\r\n"
+          "n    move selected task to the next day\r\n"
           "m    move task between Monitor and Progress\r\n"
           "x    delete task       ?    close help       q  quit\r\n"
           "In task editor: i/a enter insert mode, Esc returns to normal mode,\r\n"
@@ -387,7 +388,7 @@ draw_ui(const UiState *state)
     fputs("\r\n\033[2m", stdout);
     safe_print(state->status[0] != '\0'
                ? state->status
-               : "a add  i edit  J/K reorder  Space complete  m section  x delete  q quit");
+               : "a add  i edit  J/K reorder  n next day  Space complete  m section  x delete  q quit");
     fputs("\033[0m\r\n", stdout);
     fflush(stdout);
 }
@@ -697,6 +698,34 @@ reorder_task(UiState *state, int direction)
 }
 
 static void
+move_task_to_next_day(UiState *state)
+{
+    if (state->list.count == 0) {
+        set_status(state, "There is no task to move.");
+        return;
+    }
+
+    char next_date[TODO_DATE_LEN];
+    if (!shift_date(state->date, 1, next_date)) {
+        set_status(state, "Could not calculate the next date.");
+        return;
+    }
+
+    Task task = state->list.items[state->selected];
+    char error[512] = {0};
+    if (!store_move_task(state->store, state->date, next_date, &task,
+                         error, sizeof(error))) {
+        reload_day(state, true);
+        set_status(state, error);
+        return;
+    }
+
+    snprintf(state->date, sizeof(state->date), "%s", next_date);
+    state->status[0] = '\0';
+    reload_day(state, true);
+}
+
+static void
 handle_normal_key(UiState *state, int key)
 {
     if (state->help) {
@@ -727,6 +756,9 @@ handle_normal_key(UiState *state, int key)
         break;
     case 'K':
         reorder_task(state, -1);
+        break;
+    case 'n':
+        move_task_to_next_day(state);
         break;
     case 'g':
         state->selected = 0;

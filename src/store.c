@@ -196,53 +196,6 @@ insert_day(TodoStore *store, const char *date, TaskList *list,
     return false;
 }
 
-static bool
-load_latest_before(TodoStore *store, const char *date, TaskList *list,
-                   char latest_date[TODO_DATE_LEN], bool *exists,
-                   char *error, size_t error_size)
-{
-    bson_t filter = BSON_INITIALIZER;
-    bson_t id_filter;
-    bson_t options = BSON_INITIALIZER;
-    bson_t sort;
-    BSON_APPEND_DOCUMENT_BEGIN(&filter, "_id", &id_filter);
-    BSON_APPEND_UTF8(&id_filter, "$lt", date);
-    bson_append_document_end(&filter, &id_filter);
-    BSON_APPEND_DOCUMENT_BEGIN(&options, "sort", &sort);
-    BSON_APPEND_INT32(&sort, "_id", -1);
-    bson_append_document_end(&options, &sort);
-    BSON_APPEND_INT64(&options, "limit", 1);
-
-    mongoc_cursor_t *cursor =
-        mongoc_collection_find_with_opts(store->lists, &filter, &options, NULL);
-    bson_destroy(&filter);
-    bson_destroy(&options);
-    if (cursor == NULL) {
-        set_error(error, error_size, "Could not query prior daily lists.");
-        return false;
-    }
-
-    const bson_t *document = NULL;
-    *exists = false;
-    if (mongoc_cursor_next(cursor, &document)) {
-        *exists = true;
-        copy_string_field(document, "_id", latest_date, TODO_DATE_LEN);
-        if (!parse_tasks(document, list)) {
-            mongoc_cursor_destroy(cursor);
-            set_error(error, error_size, "Not enough memory to load prior tasks.");
-            return false;
-        }
-    }
-    bson_error_t bson_error;
-    bool cursor_ok = !mongoc_cursor_error(cursor, &bson_error);
-    mongoc_cursor_destroy(cursor);
-    if (!cursor_ok) {
-        set_bson_error(error, error_size, &bson_error);
-        return false;
-    }
-    return true;
-}
-
 bool
 store_open(TodoStore *store, char *error, size_t error_size)
 {
@@ -348,48 +301,9 @@ store_load_day(TodoStore *store, const char *date, TaskList *list,
 bool
 store_ensure_day(TodoStore *store, const char *date, char *error, size_t error_size)
 {
-    TaskList existing = {0};
-    bool exists = false;
-    if (!store_load_day(store, date, &existing, &exists, error, error_size)) {
-        task_list_clear(&existing);
-        return false;
-    }
-    task_list_clear(&existing);
-    if (exists) {
-        return true;
-    }
-
-    TaskList previous = {0};
-    char previous_date[TODO_DATE_LEN] = {0};
-    bool has_previous = false;
-    if (!load_latest_before(store, date, &previous, previous_date, &has_previous,
-                            error, error_size)) {
-        task_list_clear(&previous);
-        return false;
-    }
-
-    TaskList pending = {0};
-    if (has_previous) {
-        for (size_t i = 0; i < previous.count; i++) {
-            if (previous.items[i].done) {
-                continue;
-            }
-            Task carried = previous.items[i];
-            carried.id[0] = '\0';
-            carried.done = false;
-            if (!task_list_append(&pending, &carried)) {
-                task_list_clear(&previous);
-                task_list_clear(&pending);
-                set_error(error, error_size, "Not enough memory to carry tasks forward.");
-                return false;
-            }
-        }
-    }
-    task_list_clear(&previous);
+    TaskList empty = {0};
     bool inserted = false;
-    bool ok = insert_day(store, date, &pending, &inserted, error, error_size);
-    task_list_clear(&pending);
-    return ok;
+    return insert_day(store, date, &empty, &inserted, error, error_size);
 }
 
 static bool
@@ -401,31 +315,20 @@ ensure_empty_day(TodoStore *store, const char *date, char *error, size_t error_s
     return ok;
 }
 
-bool
-store_add_task(TodoStore *store, const char *date, Task *task,
-               char *error, size_t error_size)
+static bool
+append_task_to_day(TodoStore *store, const char *date, Task *task,
+                   char *error, size_t error_size)
 {
     if (!ensure_empty_day(store, date, error, error_size)) {
         return false;
     }
-    bson_oid_t oid;
-    bson_oid_init(&oid, NULL);
-    bson_oid_to_string(&oid, task->id);
 
     bson_t filter = BSON_INITIALIZER;
     BSON_APPEND_UTF8(&filter, "_id", date);
     bson_t update = BSON_INITIALIZER;
     bson_t push;
-    bson_t task_document;
     BSON_APPEND_DOCUMENT_BEGIN(&update, "$push", &push);
-    BSON_APPEND_DOCUMENT_BEGIN(&push, "tasks", &task_document);
-    BSON_APPEND_UTF8(&task_document, "id", task->id);
-    BSON_APPEND_UTF8(&task_document, "title", task->title);
-    BSON_APPEND_UTF8(&task_document, "section", task->section);
-    BSON_APPEND_BOOL(&task_document, "done", task->done);
-    BSON_APPEND_UTF8(&task_document, "label", task->label);
-    BSON_APPEND_UTF8(&task_document, "jira_url", task->jira_url);
-    bson_append_document_end(&push, &task_document);
+    append_task_document(&push, "tasks", task);
     bson_append_document_end(&update, &push);
 
     bson_t reply;
@@ -446,6 +349,13 @@ store_add_task(TodoStore *store, const char *date, Task *task,
         return false;
     }
     return true;
+}
+
+bool
+store_add_task(TodoStore *store, const char *date, Task *task,
+               char *error, size_t error_size)
+{
+    return append_task_to_day(store, date, task, error, error_size);
 }
 
 static bool
@@ -569,6 +479,43 @@ store_delete_task(TodoStore *store, const char *date, const char *task_id,
         return false;
     }
     return true;
+}
+
+bool
+store_move_task(TodoStore *store, const char *source_date,
+                const char *destination_date, const Task *task,
+                char *error, size_t error_size)
+{
+    if (strcmp(source_date, destination_date) == 0) {
+        set_error(error, error_size, "The destination date must be different.");
+        return false;
+    }
+
+    TaskList destination = {0};
+    bool exists = false;
+    if (!store_load_day(store, destination_date, &destination, &exists,
+                        error, error_size)) {
+        task_list_clear(&destination);
+        return false;
+    }
+
+    bool already_copied = false;
+    for (size_t i = 0; i < destination.count; i++) {
+        if (strcmp(destination.items[i].id, task->id) == 0) {
+            already_copied = true;
+            break;
+        }
+    }
+    task_list_clear(&destination);
+
+    if (!already_copied) {
+        Task copy = *task;
+        if (!append_task_to_day(store, destination_date, &copy,
+                                error, error_size)) {
+            return false;
+        }
+    }
+    return store_delete_task(store, source_date, task->id, error, error_size);
 }
 
 bool

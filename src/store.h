@@ -26,6 +26,9 @@ bool store_toggle_task(TodoStore *store, const char *date, const Task *task,
                        char *error, size_t error_size);
 bool store_delete_task(TodoStore *store, const char *date, const char *task_id,
                        char *error, size_t error_size);
+bool store_move_task(TodoStore *store, const char *source_date,
+                     const char *destination_date, const Task *task,
+                     char *error, size_t error_size);
 bool store_swap_tasks(TodoStore *store, const char *date, const char *first_id,
                       const char *second_id, const char *section,
                       char *error, size_t error_size);
